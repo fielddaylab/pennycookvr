@@ -62,6 +62,28 @@ jobs:
       shell: bash
       run: echo "UNITY_VERSION=${{ steps.getEditorVersion.outputs['m_EditorVersion'] }}" >> $GITHUB_ENV
       
+    - name: Use Unity's debug keystore for this CI build
+      # The project sets androidUseCustomKeystore: 1 against an in-project release
+      # keystore whose passwords are not available as repo secrets, so the build
+      # aborts before writing an APK:
+      #   UnityException: Can not sign the application
+      #   Unable to sign the application; please provide passwords!
+      # This build exists only to hand out a sideloadable test APK, so the custom
+      # keystore is switched off FOR THE CI WORKSPACE ONLY (never committed) and
+      # Unity signs with its debug keystore. A release build must restore this
+      # setting and supply the real passwords.
+      run: |
+        python3 - <<'PY'
+        import re, pathlib
+        p = pathlib.Path("ProjectSettings/ProjectSettings.asset")
+        s = p.read_text()
+        s2 = re.sub(r"^(\s*)androidUseCustomKeystore:\s*1\s*$",
+                    r"\1androidUseCustomKeystore: 0", s, flags=re.M)
+        assert s2 != s, "androidUseCustomKeystore: 1 not found"
+        p.write_text(s2)
+        print("androidUseCustomKeystore -> 0 (debug signing, CI workspace only)")
+        PY
+
     # Unity Build Steps
 
     - name: Cache Library folder
@@ -80,6 +102,12 @@ jobs:
       with:
         unityVersion: ${{ env.UNITY_VERSION }}
         targetPlatform: Android
+        # Semantic versioning is disabled because the debug-keystore step above
+        # edits ProjectSettings.asset in the workspace, which makes the branch
+        # dirty and unity-builder then refuses: "Branch is dirty. Refusing to
+        # base semantic version on uncommitted changes". This build is a test
+        # artifact, not a release, so it needs no derived version number.
+        versioning: None
         #customParameters: '-myParameter myValue -myBoolean -ThirdParameter andItsValue'
     
     
@@ -88,8 +116,14 @@ jobs:
     - name: Upload build as artifact
       uses: actions/upload-artifact@v4
       with:
-        name: ${{ github.event.repository.name }}-android_${{ env.VERSION }}
-        path: build/Android/Android
+        # VERSION is derived as ${GITHUB_REF#refs/tags/}, which on a BRANCH push
+        # does not strip anything, leaving "refs/heads/<branch>" -- a '/' in an
+        # artifact name fails the upload. Use the commit SHA instead so this
+        # workflow produces a downloadable APK on any branch.
+        name: ${{ github.event.repository.name }}-android_${{ github.sha }}
+        path: build/Android
+        if-no-files-found: error
+        retention-days: 14
     
     # - name: Upload to web server via rsync
     #   uses: burnett01/rsync-deployments@5.2
