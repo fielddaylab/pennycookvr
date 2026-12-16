@@ -136,14 +136,21 @@ namespace Pennycook {
             }
 
             if(fIndex == -1) {
+                // opengamedata-unity 3.0.0-rc1 reshaped SurveyQuestionResponse:
+                // the single `Response`/`Flag` strings became `Responses`/`Flags`
+                // arrays, plus a `Type` discriminator. This survey asks one
+                // response per prompt, so each entry carries a 1-element array
+                // and the Default type, which the package serialises back out as
+                // a plain string -- identical to the pre-rc1 wire format.
                 SurveyQuestionResponse r;
                 r.Prompt = prompt;
-                r.Response = response;
-                r.Flag = "";
+                r.Type = SurveyPromptTypes.Default;
+                r.Responses = new string[] { response };
+                r.Flags = Array.Empty<string>();
                 m_AccumulatedResponses.Add(r);
             } else {
                 SurveyQuestionResponse r = m_AccumulatedResponses[fIndex];
-                r.Response = response;
+                r.Responses = new string[] { response };
                 m_AccumulatedResponses[fIndex] = r;
             }
 
@@ -208,7 +215,8 @@ namespace Pennycook {
                     m_CachedBuilder.Append("{\"prompt\":\"");
                     m_CachedBuilder = EscapeJS(m_CachedBuilder, response.Prompt);
                     m_CachedBuilder.Append("\",").Append("\"response\":\"");
-                    m_CachedBuilder = EscapeJS(m_CachedBuilder, response.Response);
+                    m_CachedBuilder = EscapeJS(m_CachedBuilder,
+                        response.Responses != null && response.Responses.Length > 0 ? response.Responses[0] : "");
                     m_CachedBuilder.Append("\"").Append("},");
                 }
 
